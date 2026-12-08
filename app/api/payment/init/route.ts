@@ -1,8 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { NextResponse, type NextRequest } from "next/server";
-import { calculateReservationPrice, formatEuro, isFamilyPackage } from "@/lib/pricing";
-import { getEuroExchangeRate, convertEurToTry, formatTry } from "@/lib/exchange-rate";
+import { calculateReservationPrice, formatTry, isFamilyPackage } from "@/lib/pricing";
 import { checkRateLimit } from "@/lib/rate-limit";
 import crypto from "crypto";
 
@@ -12,7 +11,7 @@ export const revalidate = 0;
 /**
  * İş Bankası Klasik Nestpay (Asseco) est3Dgate Ödeme Başlatma Rotası
  *
- * 1. Euro (978) bazlı tutar doğrulaması yapılır.
+ * 1. Doğrudan TL (949) bazlı tutar doğrulaması sunucu tarafında paket tablosundan yapılır.
  * 2. clientId, oid, amount, okUrl, failUrl, rnd ve storeKey kullanılarak SHA-512 hash üretilir.
  * 3. https://sanalpos.isbank.com.tr/fim/est3Dgate adresine auto-submit olacak HTML form veya JSON döner.
  */
@@ -101,6 +100,7 @@ async function handlePaymentInit(request: NextRequest) {
       pricing_type,
       total_amount,
       has_roommate,
+      room_registration_type,
       room_id,
       packages!package_id (
         id,
@@ -140,50 +140,53 @@ async function handlePaymentInit(request: NextRequest) {
   const pricingType = profile.pricing_type ?? "early_bird";
   const adultPrice = Number(pkg[`${pricingType}_price`]) || 0;
 
-  // 4. GÜVENLİ FİYAT HESAPLAMA (Euro Cinsinden)
-  let finalAmount = profile.total_amount ? Number(profile.total_amount) : 0;
+  // 4. GÜVENLİ SUNUCU TARAFLI FİYAT HESAPLAMA (Doğrudan TL Cinsinden)
+  let childrenList: Array<{ birthDate: string }> = [];
 
-  if (!finalAmount || finalAmount <= 0) {
-    let childrenList: Array<{ birthDate: string }> = [];
+  if (profile.room_id) {
+    const { data: guests } = await admin
+      .from("room_guests")
+      .select("guest_type, birth_date")
+      .eq("room_id", profile.room_id);
 
-    if (profile.room_id) {
-      const { data: guests } = await admin
-        .from("room_guests")
-        .select("guest_type, birth_date")
-        .eq("room_id", profile.room_id);
-
-      if (guests) {
-        childrenList = guests
-          .filter((g) => g.guest_type === "child" && g.birth_date)
-          .map((g) => ({ birthDate: g.birth_date! }));
-      }
+    if (guests) {
+      childrenList = guests
+        .filter((g) => g.guest_type === "child" && g.birth_date)
+        .map((g) => ({ birthDate: g.birth_date! }));
     }
-
-    const calc = calculateReservationPrice({
-      adultPrice,
-      capacity: pkg.capacity ?? 1,
-      packageId: pkg.id,
-      isFamily: isFamilyPackage(pkg),
-      hasRoommate: !!profile.has_roommate,
-      children: childrenList,
-    });
-
-    finalAmount = calc.totalAmount;
   }
+
+  const isGroupRoomBooking =
+    (profile as any).room_registration_type === "room" || !!profile.has_roommate;
+
+  const calc = calculateReservationPrice({
+    adultPrice,
+    capacity: pkg.capacity ?? 1,
+    packageId: pkg.id,
+    isFamily: isFamilyPackage(pkg),
+    hasRoommate: isGroupRoomBooking,
+    children: childrenList,
+  });
+
+  const finalAmount = calc.totalAmount;
 
   if (!finalAmount || finalAmount <= 0) {
     return respondError("Ödenecek sepet tutarı belirlenemedi.", 400);
   }
 
-  // 5. GÜNCEL DÖVİZ KURU (TCMB / Fallback) VE TL DÖNÜŞÜMÜ
-  const finalAmountEur = Number(finalAmount);
-  const rateInfo = await getEuroExchangeRate();
-  const eurRate = rateInfo.rate;
-  const rateSource = rateInfo.source;
+  // Profildeki total_amount güncel TL tutarla uyuşmuyorsa senkronize et
+  if (Number(profile.total_amount) !== finalAmount) {
+    await admin
+      .from("profiles")
+      .update({ total_amount: finalAmount })
+      .eq("id", user.id);
+  }
 
-  const { amountTry, amountFormatted } = convertEurToTry(finalAmountEur, eurRate);
+  // 5. DOĞRUDAN TÜRK LİRASI (TRY - 949) TUTAR FORMATLAMA
+  const amountTry = Math.round(Number(finalAmount) * 100) / 100;
+  const amountFormatted = amountTry.toFixed(2);
 
-  console.log(`[payment/init] Kur Dönüşümü: ${finalAmountEur} EUR * ${eurRate} (${rateSource}) = ${amountFormatted} TRY`);
+  console.log(`[payment/init] Sabit TL Hesaplama: Paket=${pkg.id}, Tutar=${amountFormatted} TRY`);
 
   // 6. İŞ BANKASI NESTPAY AYARLARI
   const clientId = (process.env.ISBANK_CLIENT_ID || "").replace(/^["']|["']$/g, "").trim();
@@ -269,12 +272,10 @@ async function handlePaymentInit(request: NextRequest) {
 
   if (process.env.NODE_ENV !== "production") {
     console.log("---- HASH DEBUG (INIT ver3 - TRY) BAŞLANGICI ----");
-    console.log("1. Orijinal EUR Tutarı:", finalAmountEur, "EUR");
-    console.log("2. Uygulanan EUR/TRY Kuru:", eurRate, `(Kaynak: ${rateSource})`);
-    console.log("3. Bankaya Gönderilen TL Tutarı (amount):", amountFormatted, "TRY (currency: 949)");
-    console.log("4. Sıralı Anahtarlar:", sortedKeys.join(", "));
-    console.log("5. storeKey (Maskeli):", `${storeKey.slice(0, 3)}***${storeKey.slice(-2)} (Uzunluk: ${storeKey.length})`);
-    console.log("6. Üretilen HASH (SHA-512 Base64):", hash);
+    console.log("1. Bankaya Gönderilen TL Tutarı (amount):", amountFormatted, "TRY (currency: 949)");
+    console.log("2. Sıralı Anahtarlar:", sortedKeys.join(", "));
+    console.log("3. storeKey (Maskeli):", `${storeKey.slice(0, 3)}***${storeKey.slice(-2)} (Uzunluk: ${storeKey.length})`);
+    console.log("4. Üretilen HASH (SHA-512 Base64):", hash);
     console.log("---- HASH DEBUG (INIT ver3 - TRY) BITISI ----");
   }
 
@@ -282,16 +283,13 @@ async function handlePaymentInit(request: NextRequest) {
     gateUrl,
     clientId,
     oid,
-    amountEur: finalAmountEur,
-    amountTry: amountTry,
+    amountTry,
     amountFormatted,
     currency,
     storetype,
-    rate: eurRate,
-    rateSource,
   });
 
-  // 8. VERİTABANINA İŞLEM KAYDI (pending - EUR, Kur ve TRY Bilgileriyle)
+  // 8. VERİTABANINA İŞLEM KAYDI (pending - Sabit TRY)
   const txPayload = {
     user_id: user.id,
     amount: amountTry,
@@ -299,32 +297,30 @@ async function handlePaymentInit(request: NextRequest) {
     merchant_order_id: oid,
     status: "pending" as const,
     pos_response: {
-      original_amount: finalAmountEur,
-      original_currency: "EUR",
-      exchange_rate: eurRate,
-      rate_source: rateSource,
-      rate_updated_at: rateInfo.lastUpdated,
       try_amount: amountTry,
-      note: "EUR to TRY conversion via TCMB / Fallback",
+      package_id: pkg.id,
+      package_name: pkg.name,
+      pricing_type: pricingType,
+      note: "Direct TRY payment (No currency conversion)",
     },
   };
 
-  // Kolonlar varsa doğrudan kolonlara da yazmayı dener, yoksa pos_response üzerinden veriyi eksiksiz saklar
   let { error: txError } = await admin.from("payment_transactions").insert({
     ...txPayload,
-    original_amount: finalAmountEur,
-    original_currency: "EUR",
-    exchange_rate: eurRate,
+    original_amount: amountTry,
+    original_currency: "TRY",
+    exchange_rate: 1,
   });
 
   if (txError && txError.message?.includes("column")) {
-    console.warn("[payment/init] Ek kolonlar bulunamadı, pos_response üzerinden kaydediliyor...");
+    console.warn("[payment/init] Ek kolonlar bulunamadı, temel kolonlarla kaydediliyor...");
     const retry = await admin.from("payment_transactions").insert(txPayload);
     txError = retry.error;
   }
 
   if (txError) {
-    console.error("[payment/init] Transaction insert uyarısı:", txError.message);
+    console.error("[payment/init] Transaction insert hatası:", txError.message);
+    return respondError("Ödeme kaydı veritabanına yazılamadı. Lütfen tekrar deneyin.", 500);
   }
 
   // 9. NESTPAY EST3DGATE FORM PARAMETRELERİ (ver3)
@@ -380,10 +376,10 @@ async function handlePaymentInit(request: NextRequest) {
     <div class="spinner"></div>
     <h2 style="margin:0 0 0.5rem;font-size:1.125rem;">İş Bankası 3D Secure</h2>
     <p style="margin:0 0 0.25rem;font-size:0.95rem;font-weight:600;color:#111827;">
-      ${finalAmountEur.toFixed(2)} € (Ödenecek: ${amountFormatted} ₺)
+      Ödenecek Tutar: ${escapeHtml(formatTry(amountTry))}
     </p>
     <p style="margin:0 0 1.25rem;font-size:0.8rem;color:#6b7280;">
-      Güncel Kur: 1 € = ${eurRate.toFixed(2)} ₺ — Güvenli ödeme sayfasına aktarılıyorsunuz...
+      Güvenli ödeme sayfasına aktarılıyorsunuz...
     </p>
     <form id="nestpayForm" method="POST" action="${escapeHtml(gateUrl)}">
 ${inputsHtml}
@@ -415,11 +411,8 @@ ${inputsHtml}
       htmlContent: htmlContent,
       merchantOrderId: oid,
       amount: amountTry,
-      amountEur: finalAmountEur,
       amountTry: amountTry,
       amountFormatted: amountFormatted,
-      exchangeRate: eurRate,
-      rateSource: rateSource,
       currency: "TRY",
     });
   }

@@ -20,7 +20,8 @@ import {
   type RoomRegistrationType,
 } from "@/components/plan/room-occupants-form";
 import { DonorTypeCheckboxes } from "@/components/plan/donor-type-checkboxes";
-import { calculateReservationPrice, formatEuro, isFamilyPackage } from "@/lib/pricing";
+import { calculateReservationPrice, formatTry, isFamilyPackage } from "@/lib/pricing";
+import { isAdminEmail } from "@/lib/admin";
 
 import { Room } from "@/components/plan/room";
 import { DutyPicker } from "@/components/plan/duty-picker";
@@ -140,6 +141,7 @@ export function SignupForm() {
   const [packages, setPackages] = useState<PackageRow[]>([]);
   const [pricing, setPricing] = useState<PricingType>("early_bird");
   const [pricingOpen, setPricingOpen] = useState(true);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   const [gorev, setGorev] = useState<string | null>(null);
   const [gorevFromLink, setGorevFromLink] = useState(false);
@@ -240,16 +242,20 @@ export function SignupForm() {
       ]);
 
       if (pkgs) {
-        setPackages(pkgs as PackageRow[]);
+        const pkgList = pkgs as PackageRow[];
+        setPackages(pkgList);
         const paketParam = searchParams.get("paket");
         if (paketParam) {
           const matchedPkg =
-            (pkgs as PackageRow[]).find((p) => p.id === paketParam) ||
-            (paketParam === "gunubirlik" || paketParam === "gunubirlik-toren"
-              ? (pkgs as PackageRow[]).find((p) => p.id === "toren")
+            pkgList.find((p) => p.id === paketParam && !p.is_admin_only && p.id !== "sistem-test") ||
+            (paketParam === "gunubirlik" || paketParam === "gunubirlik-toren" || paketParam === "gunubirlik-asamble" || paketParam === "cumartesi"
+              ? pkgList.find((p) => p.id === "toren")
+              : null) ||
+            (paketParam === "cuma" || paketParam === "gunubirlik-cuma"
+              ? pkgList.find((p) => p.id === "cuma")
               : null) ||
             (paketParam === "gunubirlik-gala"
-              ? (pkgs as PackageRow[]).find((p) => p.id === "gala-toren")
+              ? pkgList.find((p) => p.id === "gala-toren")
               : null);
 
           if (matchedPkg) {
@@ -313,12 +319,29 @@ export function SignupForm() {
   }
 
   async function handleVerifyOtp(otp: string): Promise<string | null> {
-    const { error } = await supabase.auth.verifyOtp({
+    const { data, error } = await supabase.auth.verifyOtp({
       email: emailValue,
       token: otp,
       type: "email",
     });
     if (error) return error.message;
+
+    const verifiedUser = data?.user;
+    let adminFlag = isAdminEmail(verifiedUser?.email || emailValue) || verifiedUser?.user_metadata?.role === "admin";
+    if (!adminFlag && verifiedUser?.id) {
+      const { data: prof } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", verifiedUser.id)
+        .maybeSingle();
+      if (prof?.role === "admin") adminFlag = true;
+    }
+    if (adminFlag) {
+      setIsAdmin(true);
+      const { data: refreshedPkgs } = await supabase.from("packages").select("*").order("sort_order", { ascending: true });
+      if (refreshedPkgs) setPackages(refreshedPkgs as PackageRow[]);
+    }
+
     setStep("gorev");
     return null;
   }
@@ -580,6 +603,7 @@ export function SignupForm() {
                 value={packageId}
                 onChange={setPackageId}
                 pricing={pricing}
+                allowAdminPackages={isAdmin}
               />
             </Room>
           )}
@@ -610,7 +634,7 @@ export function SignupForm() {
               <Row label="Görev">{dutyLabelWithTerm(gorev) ?? "—"}</Row>
               <Row label="Paket">{selected?.name ?? "—"}</Row>
               <Row label="Ücret">
-                {displayTotal != null ? formatEuro(displayTotal) : <PriceNotIssued />}
+                {displayTotal != null ? formatTry(displayTotal) : <PriceNotIssued />}
               </Row>
             </Register>
             {selected && (

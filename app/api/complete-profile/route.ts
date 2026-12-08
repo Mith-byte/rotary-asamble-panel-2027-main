@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { DUTY_IDS, getDuty } from "@/lib/duties";
 import { isClubForDutyGroup } from "@/lib/clubs";
 import { calculateReservationPrice, calculateChildAge, isFamilyPackage } from "@/lib/pricing";
+import { isAdminEmail } from "@/lib/admin";
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -80,13 +81,33 @@ export async function POST(request: Request) {
   // Paket bilgilerini çek
   const { data: pkg, error: pkgError } = await admin
     .from("packages")
-    .select("id, name, capacity, early_bird_price, round_1_price, round_2_price, nights")
+    .select("*")
     .eq("id", packageId)
     .single();
 
   if (pkgError || !pkg) {
     console.error("[complete-profile] Package fetch failed:", pkgError);
     return NextResponse.json({ error: "Paket bilgisi alınamadı" }, { status: 500 });
+  }
+
+  const isAdminOnlyPkg =
+    Boolean((pkg as Record<string, unknown>).is_admin_only) ||
+    pkg.id === "sistem-test" ||
+    String(pkg.name || "").toLowerCase().includes("sistem test");
+
+  if (isAdminOnlyPkg) {
+    const { data: requesterProfile } = await admin
+      .from("profiles")
+      .select("role")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    if (requesterProfile?.role !== "admin" && !isAdminEmail(user.email)) {
+      return NextResponse.json(
+        { error: "Bu paketi seçme yetkiniz bulunmamaktadır." },
+        { status: 403 }
+      );
+    }
   }
 
   const isFamily = isFamilyPackage(pkg);

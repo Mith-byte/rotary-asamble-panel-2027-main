@@ -2,16 +2,13 @@
 
 import { useState } from "react";
 import { CreditCard, Loader2, ShieldCheck } from "lucide-react";
-import { formatEuro } from "@/lib/pricing";
-import { formatTry } from "@/lib/exchange-rate";
+import { formatTry } from "@/lib/pricing";
 
 interface PayButtonProps {
   amount: number;
-  tryAmount?: number | null;
-  eurRate?: number | null;
 }
 
-export function PayButton({ amount, tryAmount, eurRate }: PayButtonProps) {
+export function PayButton({ amount }: PayButtonProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -89,9 +86,7 @@ export function PayButton({ amount, tryAmount, eurRate }: PayButtonProps) {
         )}
         {loading
           ? "Ödeme Sayfasına Aktarılıyor…"
-          : tryAmount
-          ? `${formatEuro(amount)} (${formatTry(tryAmount)}) — Kredi Kartı ile Öde`
-          : `${formatEuro(amount)} — Kredi Kartı ile Öde`}
+          : `${formatTry(amount)} — Kredi Kartı ile Öde`}
       </button>
 
       {error && (

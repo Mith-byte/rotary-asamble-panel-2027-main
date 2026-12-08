@@ -550,8 +550,8 @@ async function handleCallback(request: NextRequest) {
   <ClientId>${escapeXml(clientId)}</ClientId>
   <Type>Auth</Type>
   <OrderId>${escapeXml(oid)}</OrderId>
-  <Total>${escapeXml(amount || (existingTx?.amount ? existingTx.amount.toFixed(2) : ""))}</Total>
-  <Currency>978</Currency>
+  <Total>${escapeXml(existingTx.amount.toFixed(2))}</Total>
+  <Currency>949</Currency>
   <Number>${escapeXml(md)}</Number>
   <PayerAuthenticationCode>${escapeXml(cavv)}</PayerAuthenticationCode>
   <PayerSecurityLevel>${escapeXml(eci)}</PayerSecurityLevel>

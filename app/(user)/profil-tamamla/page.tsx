@@ -17,7 +17,8 @@ import {
   type RoomRegistrationType,
 } from "@/components/plan/room-occupants-form";
 import { DonorTypeCheckboxes } from "@/components/plan/donor-type-checkboxes";
-import { calculateReservationPrice, formatEuro, isFamilyPackage } from "@/lib/pricing";
+import { calculateReservationPrice, formatTry, isFamilyPackage } from "@/lib/pricing";
+import { isAdminEmail } from "@/lib/admin";
 
 import { Room, PageHead } from "@/components/plan/room";
 import { DutyPicker } from "@/components/plan/duty-picker";
@@ -106,6 +107,7 @@ export default function ProfileCompletionPage() {
 
   const [packages, setPackages] = useState<PackageRow[]>([]);
   const [pricing, setPricing] = useState<PricingType>("early_bird");
+  const [isAdmin, setIsAdmin] = useState(false);
   const [gorev, setGorev] = useState<string | null>(null);
   const [packageId, setPackageId] = useState<string | null>(null);
 
@@ -176,7 +178,7 @@ export default function ProfileCompletionPage() {
 
   useEffect(() => {
     async function load() {
-      const [{ data: pkgs }, { data: period }] = await Promise.all([
+      const [{ data: pkgs }, { data: period }, { data: authData }] = await Promise.all([
         supabase.from("packages").select("*").order("sort_order", { ascending: true }),
         supabase
           .from("pricing_periods")
@@ -184,9 +186,25 @@ export default function ProfileCompletionPage() {
           .lte("starts_at", new Date().toISOString())
           .gte("ends_at", new Date().toISOString())
           .single(),
+        supabase.auth.getUser(),
       ]);
       if (pkgs) setPackages(pkgs as PackageRow[]);
       if (period) setPricing(period.id as PricingType);
+
+      const authUser = authData?.user;
+      if (authUser) {
+        let adminFlag =
+          isAdminEmail(authUser.email) || authUser.user_metadata?.role === "admin";
+        if (!adminFlag) {
+          const { data: prof } = await supabase
+            .from("profiles")
+            .select("role")
+            .eq("id", authUser.id)
+            .maybeSingle();
+          if (prof?.role === "admin") adminFlag = true;
+        }
+        if (adminFlag) setIsAdmin(true);
+      }
     }
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -418,6 +436,7 @@ export default function ProfileCompletionPage() {
                 value={packageId}
                 onChange={setPackageId}
                 pricing={pricing}
+                allowAdminPackages={isAdmin}
               />
             </Room>
           )}
@@ -445,7 +464,7 @@ export default function ProfileCompletionPage() {
               <Row label="Görev">{dutyLabelWithTerm(gorev) ?? "—"}</Row>
               <Row label="Paket">{selected?.name ?? "—"}</Row>
               <Row label="Ücret">
-                {displayTotal != null ? formatEuro(displayTotal) : <PriceNotIssued />}
+                {displayTotal != null ? formatTry(displayTotal) : <PriceNotIssued />}
               </Row>
             </Register>
             {selected && (

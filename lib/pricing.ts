@@ -6,16 +6,16 @@
 
 export const EVENT_START_DATE = "2027-04-01";
 
-const eurFormatter = new Intl.NumberFormat("tr-TR", {
+const tryFormatter = new Intl.NumberFormat("tr-TR", {
   style: "currency",
-  currency: "EUR",
+  currency: "TRY",
   minimumFractionDigits: 0,
   maximumFractionDigits: 2,
 });
 
-export function formatEuro(value: number | null | undefined): string {
+export function formatTry(value: number | null | undefined): string {
   if (value == null) return "—";
-  return eurFormatter.format(value);
+  return tryFormatter.format(value);
 }
 
 /**
@@ -40,7 +40,7 @@ export function calculateChildAge(
 
 /**
  * Çocuk yaş kuralına göre kişi başı ücreti hesaplar:
- * - 0 - 6 Yaş: Ücretsiz (0 €)
+ * - 0 - 6 Yaş: Ücretsiz (0 ₺)
  * - 6 - 12 Yaş: %50 İndirimli (Yetişkin fiyatının yarısı)
  * - 12+ Yaş: Tam ücret
  */
@@ -93,7 +93,7 @@ export function isFamilyPackage(
  *    - 2 Yetişkin (Zorunlu): 2x Yetişkin Fiyatı
  *    - 1 Çocuk Zorunlu, 1 Çocuk Opsiyonel
  *    - Çocuk Fiyatlandırması (1 Nisan 2027 referansıyla):
- *        - 0-6 Yaş: Ücretsiz (0 €)
+ *        - 0-6 Yaş: Ücretsiz (0 ₺)
  *        - 6-12 Yaş: %50 İndirimli (adultPrice * 0.5)
  *        - 12+ Yaş: Tam Ücret (adultPrice)
  *    - Bireysel ödeme seçeneği yoktur, tüm oda tek seferde ödenir.
@@ -140,7 +140,7 @@ export function calculateReservationPrice({
       total += childPrice;
 
       let discountText = "Tam Ücret";
-      if (age <= 6) discountText = "0-6 Yaş — Ücretsiz (+0 €)";
+      if (age <= 6) discountText = "0-6 Yaş — Ücretsiz (+0 ₺)";
       else if (age <= 12) discountText = "6-12 Yaş — %50 İndirimli";
 
       const nameLabel = child.firstName ? ` (${child.firstName})` : "";

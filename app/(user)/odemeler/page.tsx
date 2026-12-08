@@ -5,8 +5,7 @@ import { Dimension } from "@/components/plan/dimension";
 import { Register, Row } from "@/components/plan/register";
 import { CheckCircle, Clock, Users, Baby } from "lucide-react";
 import { PayButton } from "./pay-button";
-import { formatEuro } from "@/lib/pricing";
-import { getEuroExchangeRate, formatTry, formatRate } from "@/lib/exchange-rate";
+import { calculateReservationPrice, formatTry, isFamilyPackage } from "@/lib/pricing";
 
 export default async function OdemelerPage({
   searchParams,
@@ -23,14 +22,14 @@ export default async function OdemelerPage({
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("status, pricing_type, total_amount, has_roommate, room_id, packages!package_id(name, capacity, early_bird_price, round_1_price, round_2_price)")
+    .select("status, pricing_type, total_amount, has_roommate, room_registration_type, room_id, packages!package_id(id, name, capacity, early_bird_price, round_1_price, round_2_price)")
     .eq("id", user!.id)
     .single();
 
   // En son işlemi çek
   const { data: lastTx } = await admin
     .from("payment_transactions")
-    .select("status, amount, currency, created_at, pos_transaction_id, pos_response")
+    .select("status, amount, currency, created_at, pos_transaction_id")
     .eq("user_id", user!.id)
     .order("created_at", { ascending: false })
     .limit(1)
@@ -38,22 +37,10 @@ export default async function OdemelerPage({
 
   const pkg = profile?.packages as any;
   const pricingType = profile?.pricing_type ?? "early_bird";
-  const defaultBasePrice: number | null = pkg?.[`${pricingType}_price`] ?? null;
+  const defaultBasePrice: number | null =
+    pkg?.[`${pricingType}_price`] != null ? Number(pkg[`${pricingType}_price`]) : null;
 
-  // Profilde kayıtlı total_amount varsa onu kullan, yoksa paket baz fiyatını al
-  const totalPrice: number | null =
-    profile?.total_amount != null
-      ? Number(profile.total_amount)
-      : defaultBasePrice;
-
-  const priceIssued = totalPrice != null;
   const isPaid = profile?.status === "accepted";
-
-  // Güncel Euro/TL Kuru ve Dönüşüm Bilgisi
-  const rateInfo = await getEuroExchangeRate();
-  const eurRate = rateInfo.rate;
-  const totalTryAmount =
-    totalPrice != null ? Math.round(totalPrice * eurRate * 100) / 100 : null;
 
   // Oda misafirlerini çek (Döküm için)
   let roomGuests: Array<{
@@ -62,18 +49,40 @@ export default async function OdemelerPage({
     last_name: string;
     price: number;
     age: number | null;
+    birth_date: string | null;
   }> = [];
 
   if (profile?.room_id) {
     const { data: guests } = await admin
       .from("room_guests")
-      .select("guest_type, first_name, last_name, price, age")
+      .select("guest_type, first_name, last_name, price, age, birth_date")
       .eq("room_id", profile.room_id);
 
     if (guests) {
       roomGuests = guests as any;
     }
   }
+
+  // Güncel TL fiyatını hesapla (ödenmemişse güncel paket fiyat tablosundan sunucu taraflı hesapla)
+  let totalPrice: number | null =
+    profile?.total_amount != null ? Number(profile.total_amount) : defaultBasePrice;
+
+  if (!isPaid && pkg && defaultBasePrice != null) {
+    const calc = calculateReservationPrice({
+      adultPrice: defaultBasePrice,
+      capacity: pkg.capacity ?? 1,
+      packageId: pkg.id,
+      isFamily: isFamilyPackage(pkg),
+      hasRoommate:
+        (profile as any)?.room_registration_type === "room" || !!profile?.has_roommate,
+      children: roomGuests
+        .filter((g) => g.guest_type === "child" && g.birth_date)
+        .map((g) => ({ birthDate: g.birth_date! })),
+    });
+    totalPrice = calc.totalAmount;
+  }
+
+  const priceIssued = totalPrice != null;
 
   const packageName = pkg?.name;
 
@@ -133,9 +142,9 @@ export default async function OdemelerPage({
             <h2 className="t-sheet text-[0.8125rem]">Durum</h2>
             <Dimension
               label="Ödenen tutar"
-              value={isPaid ? totalPrice : 0}
-              total={totalPrice}
-              figure={`${formatEuro(isPaid ? totalPrice : 0)} / ${formatEuro(totalPrice)}`}
+              value={isPaid ? (totalPrice ?? 0) : 0}
+              total={totalPrice ?? 0}
+              figure={`${formatTry(isPaid ? totalPrice : 0)} / ${formatTry(totalPrice)}`}
             />
           </Room>
 
@@ -144,7 +153,7 @@ export default async function OdemelerPage({
             <h2 className="t-sheet mb-3 text-[0.8125rem]">Rezervasyon & Fiyat Dökümü</h2>
             <Register>
               <Row label="Seçili Paket">{packageName ?? "—"}</Row>
-              <Row label="Kayıt Sahibi">{formatEuro(defaultBasePrice)}</Row>
+              <Row label="Kayıt Sahibi">{formatTry(defaultBasePrice)}</Row>
               {roomGuests.map((g, idx) => (
                 <Row
                   key={idx}
@@ -154,11 +163,11 @@ export default async function OdemelerPage({
                       : `2. Yetişkin (${g.first_name} ${g.last_name})`
                   }
                 >
-                  {g.price === 0 ? "Ücretsiz (0 €)" : formatEuro(g.price)}
+                  {g.price === 0 ? "Ücretsiz (0 ₺)" : formatTry(g.price)}
                 </Row>
               ))}
-              <Row label="Toplam Oda Tutarı">
-                <span className="font-semibold text-ink">{formatEuro(totalPrice)}</span>
+              <Row label="Toplam Tutar">
+                <span className="font-semibold text-ink">{formatTry(totalPrice)}</span>
               </Row>
             </Register>
           </Room>
@@ -178,11 +187,7 @@ export default async function OdemelerPage({
                   )}
                 </Row>
                 <Row label="Tutar">
-                  {lastTx.currency === "TRY"
-                    ? (lastTx.pos_response && typeof lastTx.pos_response === "object" && (lastTx.pos_response as any).original_amount
-                        ? `${formatEuro((lastTx.pos_response as any).original_amount)} (${formatTry(lastTx.amount)})`
-                        : formatTry(lastTx.amount))
-                    : formatEuro(lastTx.amount)}
+                  {formatTry(lastTx.amount)}
                 </Row>
                 {lastTx.pos_transaction_id && (
                   <Row label="İşlem No">{lastTx.pos_transaction_id}</Row>
@@ -216,34 +221,21 @@ export default async function OdemelerPage({
             ) : (
               <div className="space-y-4">
                 <p className="text-sm text-muted-foreground">
-                  Toplam tutar olan <strong>{formatEuro(totalPrice)}</strong> ödemesini aşağıdaki butona
+                  Toplam tutar olan <strong>{formatTry(totalPrice)}</strong> ödemesini aşağıdaki butona
                   tıklayarak İş Bankası Sanal POS sistemi üzerinden güvenle gerçekleştirebilirsiniz.
                 </p>
 
-                {/* Şeffaf Kur ve TL Tutar Bilgilendirmesi */}
                 <div className="p-3.5 bg-ink/5 border border-ink/10 space-y-1.5 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-1">
-                    <span className="text-muted-foreground">Paket Tutarı:</span>
-                    <span className="font-semibold text-ink">{formatEuro(totalPrice)}</span>
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-1">
-                    <span className="text-muted-foreground">Güncel TCMB Kuru:</span>
-                    <span className="text-ink">1 € = {formatRate(eurRate)} ₺</span>
-                  </div>
-                  <div className="border-t border-ink/10 pt-1.5 flex flex-wrap items-center justify-between gap-1">
                     <span className="font-medium text-ink">Kartınızdan Çekilecek Toplam Tutar:</span>
-                    <span className="font-bold text-ink text-base">{formatTry(totalTryAmount)}</span>
+                    <span className="font-bold text-ink text-base">{formatTry(totalPrice)}</span>
                   </div>
                   <p className="text-xs text-muted-foreground pt-0.5">
-                    * Kartınızdan tahsilat doğrudan Türk Lirası (₺) olarak yapılacaktır. Döviz hesabına veya kartına ihtiyaç duyulmaz.
+                    * Tahsilat Türk Lirası (₺) üzerinden İş Bankası 3D Secure güvencesiyle yapılacaktır.
                   </p>
                 </div>
 
-                <PayButton
-                  amount={totalPrice}
-                  tryAmount={totalTryAmount}
-                  eurRate={eurRate}
-                />
+                <PayButton amount={totalPrice ?? 0} />
               </div>
             )}
           </Room>

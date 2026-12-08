@@ -6,6 +6,7 @@ export interface PackageRow extends PackageAxes {
   id: string;
   name: string;
   group: string;
+  is_admin_only?: boolean;
   early_bird_price: number | null;
   early_bird_installment_price: number | null;
   round_1_price: number | null;
@@ -16,9 +17,9 @@ export interface PackageRow extends PackageAxes {
 
 export type PricingType = "early_bird" | "round_1" | "round_2";
 
-const eur = new Intl.NumberFormat("tr-TR", {
+const tl = new Intl.NumberFormat("tr-TR", {
   style: "currency",
-  currency: "EUR",
+  currency: "TRY",
   minimumFractionDigits: 0,
   maximumFractionDigits: 2,
 });
@@ -28,7 +29,7 @@ export function packagePrice(pkg: PackageRow, pricing: PricingType): number | nu
 }
 
 export function formatPrice(value: number | null): string | null {
-  return value == null ? null : eur.format(value);
+  return value == null ? null : tl.format(value);
 }
 
 /**
@@ -48,15 +49,26 @@ export function PackagePicker({
   onChange,
   pricing,
   name = "paket",
+  allowAdminPackages = false,
 }: {
   packages: PackageRow[];
   value: string | null;
   onChange: (id: string | null) => void;
   pricing: PricingType;
   name?: string;
+  allowAdminPackages?: boolean;
 }) {
-  const konaklamali = packages.filter((p) => p.group === "konaklamalı");
-  const konaklamasiz = packages.filter((p) => p.group !== "konaklamalı");
+  const visiblePackages = allowAdminPackages
+    ? packages
+    : packages.filter(
+        (p) =>
+          !p.is_admin_only &&
+          p.id !== "sistem-test" &&
+          !p.name.toLowerCase().includes("sistem test")
+      );
+
+  const konaklamali = visiblePackages.filter((p) => p.group === "konaklamalı");
+  const konaklamasiz = visiblePackages.filter((p) => p.group !== "konaklamalı");
 
   return (
     <fieldset>

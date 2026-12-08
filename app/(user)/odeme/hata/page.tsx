@@ -59,7 +59,7 @@ export default async function OdemeHataPage({
           <div className="space-y-2 text-sm text-muted-foreground">
             <p className="font-medium text-ink">Olası Nedenler ve Çözüm:</p>
             <ul className="list-disc pl-5 space-y-1">
-              <li>Kartınızın internetten alışverişe veya yurt dışı / Euro (€) işlemlerine açık olduğunu kontrol edin.</li>
+              <li>Kartınızın internetten alışverişe (e-ticaret) açık olduğunu kontrol edin.</li>
               <li>Kart limitinizin rezervasyon tutarını karşıladığından emin olun.</li>
               <li>3D Secure tek kullanımlık SMS şifresini zamanında girdiğinizden emin olun.</li>
               <li>Farklı bir kredi kartı ile tekrar deneyebilirsiniz.</li>

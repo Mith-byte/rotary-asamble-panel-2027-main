@@ -39,8 +39,9 @@ const PRICING_LABELS: Record<string, string> = {
 
 const tl = new Intl.NumberFormat("tr-TR", {
   style: "currency",
-  currency: "EUR",
-  maximumFractionDigits: 0,
+  currency: "TRY",
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
 });
 
 export default async function HomePage() {

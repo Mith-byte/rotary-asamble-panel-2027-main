@@ -41,7 +41,11 @@ export function PackageChips({ pkg }: { pkg: PackageAxes }) {
       <li>
         <span className="chip t-note" data-code="rite" {...(pkg.ceremony ? {} : { "data-void": "" })}>
           <span className="swatch" aria-hidden="true" />
-          {pkg.ceremony ? "Tören" : "Tören yok"}
+          {pkg.id === "cuma"
+            ? "Cuma günü"
+            : pkg.ceremony
+            ? "Asamble"
+            : "Asamble yok"}
         </span>
       </li>
       <li>

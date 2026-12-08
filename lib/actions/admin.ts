@@ -121,7 +121,7 @@ export async function changeUserPackage(userId: string, newPackageId: string) {
 
   const { data: profile } = await ctx.admin
     .from("profiles")
-    .select("package_id, room_id")
+    .select("package_id, room_id, pricing_type")
     .eq("id", userId)
     .single();
 
@@ -134,14 +134,23 @@ export async function changeUserPackage(userId: string, newPackageId: string) {
   // Fetch new package
   const { data: newPkg } = await ctx.admin
     .from("packages")
-    .select("capacity")
+    .select("id, capacity, early_bird_price, round_1_price, round_2_price")
     .eq("id", newPackageId)
     .single();
 
-  // Update profile with new package
+  const pricingType = (profile.pricing_type ?? "early_bird") as "early_bird" | "round_1" | "round_2";
+  const basePrice = newPkg ? Number(newPkg[`${pricingType}_price`]) || 0 : null;
+
+  // Update profile with new package and synced base price
   await ctx.admin
     .from("profiles")
-    .update({ package_id: newPackageId })
+    .update({
+      package_id: newPackageId,
+      has_roommate: false,
+      room_registration_type: "individual",
+      guest_count: 0,
+      ...(basePrice != null ? { total_amount: basePrice } : {}),
+    })
     .eq("id", userId);
 
   // Create room if new package has capacity > 1

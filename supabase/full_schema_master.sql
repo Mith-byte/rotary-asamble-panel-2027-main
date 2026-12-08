@@ -70,23 +70,12 @@ CREATE TABLE IF NOT EXISTS public.packages (
   round_1_installment_price numeric(10,2),
   round_2_price numeric(10,2),
   round_2_installment_price numeric(10,2),
+  is_admin_only boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT packages_id_check CHECK (id IN (
-    '1k-3g', '2k-3g', '3k-3g',
-    '1k-2g', '2k-2g', '3k-2g',
-    '1k-1g', '2k-1g', '3k-1g',
-    'aile-1g', 'aile-2g', 'aile-3g',
-    'gala-toren', 'toren', 'gala'
-  ))
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
 
 ALTER TABLE public.packages ENABLE ROW LEVEL SECURITY;
-
-DROP POLICY IF EXISTS "Anyone can read packages" ON public.packages;
-CREATE POLICY "Anyone can read packages"
-  ON public.packages FOR SELECT
-  USING (true);
 
 DROP TRIGGER IF EXISTS set_packages_updated_at ON public.packages;
 CREATE TRIGGER set_packages_updated_at
@@ -469,9 +458,9 @@ CREATE TABLE IF NOT EXISTS public.payment_transactions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   amount numeric(10, 2) NOT NULL,
-  currency text NOT NULL DEFAULT 'EUR',
+  currency text NOT NULL DEFAULT 'TRY',
   original_amount numeric(10, 2),
-  original_currency text DEFAULT 'EUR',
+  original_currency text DEFAULT 'TRY',
   exchange_rate numeric(10, 4),
   pos_transaction_id text,
   merchant_order_id text,
@@ -534,37 +523,52 @@ CREATE POLICY "Users can update own dekont"
   );
 
 -- ------------------------------------------------------------------------------
--- 11. BAŞLANGIÇ VERİLERİ (PAKETLER VE FİYAT TANIMLARI)
+-- 11. BAŞLANGIÇ VERİLERİ (PAKETLER VE SABİT TL FİYAT TANIMLARI)
 -- ------------------------------------------------------------------------------
--- 15 adet güncel paket tanımı ve kişi başı Euro (€) dönem fiyatları
+DROP POLICY IF EXISTS "Anyone can read packages" ON public.packages;
+DROP POLICY IF EXISTS "Anyone can read public packages, admins read all" ON public.packages;
+CREATE POLICY "Anyone can read public packages, admins read all"
+  ON public.packages FOR SELECT
+  USING (
+    is_admin_only = false
+    OR EXISTS (
+      SELECT 1 FROM public.profiles p
+      WHERE p.id = auth.uid() AND p.role = 'admin'
+    )
+  );
+
 INSERT INTO public.packages (
   id, name, "group", capacity, nights, ceremony, gala, sort_order,
-  early_bird_price, round_1_price, round_2_price
+  early_bird_price, round_1_price, round_2_price, is_admin_only
 ) VALUES
   -- 1 Gece Konaklamalı
-  ('1k-1g',      '1 Kişi • 1 Gece Konaklama',       'konaklamalı',  1, 1, true,  true,  1,  350.00, 375.00, 395.00),
-  ('2k-1g',      '2 Kişi • 1 Gece Konaklama',       'konaklamalı',  2, 1, true,  true,  2,  275.00, 300.00, 315.00),
-  ('3k-1g',      '3 Kişi • 1 Gece Konaklama',       'konaklamalı',  3, 1, true,  true,  3,  265.00, 290.00, 305.00),
+  ('1k-1g',      '1 Kişi · 1 Gece Konaklama',                                        'konaklamalı',  1, 1, true,  true,  1,  23500.00, 25000.00, 26500.00, false),
+  ('2k-1g',      '2 Kişi · 1 Gece Konaklama',                                        'konaklamalı',  2, 1, true,  true,  2,  18500.00, 20000.00, 21000.00, false),
+  ('3k-1g',      '3 Kişi · 1 Gece Konaklama',                                        'konaklamalı',  3, 1, true,  true,  3,  18000.00, 19500.00, 20500.00, false),
 
   -- 2 Gece Konaklamalı
-  ('1k-2g',      '1 Kişi • 2 Gece Konaklama',       'konaklamalı',  1, 2, true,  true,  4,  525.00, 550.00, 575.00),
-  ('2k-2g',      '2 Kişi • 2 Gece Konaklama',       'konaklamalı',  2, 2, true,  true,  5,  380.00, 405.00, 420.00),
-  ('3k-2g',      '3 Kişi • 2 Gece Konaklama',       'konaklamalı',  3, 2, true,  true,  6,  360.00, 385.00, 400.00),
+  ('1k-2g',      '1 Kişi · 2 Gece Konaklama',                                        'konaklamalı',  1, 2, true,  true,  4,  35000.00, 37000.00, 38500.00, false),
+  ('2k-2g',      '2 Kişi · 2 Gece Konaklama',                                        'konaklamalı',  2, 2, true,  true,  5,  25500.00, 27000.00, 28000.00, false),
+  ('3k-2g',      '3 Kişi · 2 Gece Konaklama',                                        'konaklamalı',  3, 2, true,  true,  6,  24000.00, 26000.00, 27000.00, false),
 
   -- 3 Gece Konaklamalı
-  ('1k-3g',      '1 Kişi • 3 Gece Konaklama',       'konaklamalı',  1, 3, true,  true,  7,  700.00, 725.00, 750.00),
-  ('2k-3g',      '2 Kişi • 3 Gece Konaklama',       'konaklamalı',  2, 3, true,  true,  8,  500.00, 525.00, 540.00),
-  ('3k-3g',      '3 Kişi • 3 Gece Konaklama',       'konaklamalı',  3, 3, true,  true,  9,  470.00, 495.00, 510.00),
+  ('1k-3g',      '1 Kişi · 3 Gece Konaklama',                                        'konaklamalı',  1, 3, true,  true,  7,  47000.00, 48500.00, 50000.00, false),
+  ('2k-3g',      '2 Kişi · 3 Gece Konaklama',                                        'konaklamalı',  2, 3, true,  true,  8,  33500.00, 35000.00, 36000.00, false),
+  ('3k-3g',      '3 Kişi · 3 Gece Konaklama',                                        'konaklamalı',  3, 3, true,  true,  9,  31500.00, 33000.00, 34000.00, false),
+
+  -- Aile Odası Paketleri (2 Yetişkin + min 1 Çocuk)
+  ('aile-1g',    'Aile Odası · 1 Gece Konaklama',                                    'konaklamalı',  4, 1, true,  true,  10, 19500.00, 21500.00, 22500.00, false),
+  ('aile-2g',    'Aile Odası · 2 Gece Konaklama',                                    'konaklamalı',  4, 2, true,  true,  11, 26500.00, 28500.00, 29500.00, false),
+  ('aile-3g',    'Aile Odası · 3 Gece Konaklama',                                    'konaklamalı',  4, 3, true,  true,  12, 35000.00, 36500.00, 37500.00, false),
 
   -- Konaklamasız Paketler
-  ('toren',      'Günübirlik (Sadece Tören)',       'konaklamasız', 1, 0, true,  false, 10, 55.00,  55.00,  55.00),
-  ('gala',       'Gala',                            'konaklamasız', 1, 0, false, true,  11, 75.00,  75.00,  75.00),
-  ('gala-toren', 'Günübirlik + Gala',               'konaklamasız', 1, 0, true,  true,  12, 130.00, 130.00, 130.00),
+  ('toren',      'Günübirlik (Sadece Asamble) — Cumartesi Günü Katılımı İçindir',    'konaklamasız', 1, 0, true,  false, 13, 4000.00,  4000.00,  4000.00,  false),
+  ('cuma',       'Günübirlik (Sadece Cuma Günü)',                                    'konaklamasız', 1, 0, true,  false, 14, 4000.00,  4000.00,  4000.00,  false),
+  ('gala',       'Gala',                                                             'konaklamasız', 1, 0, false, true,  15, 6000.00,  6000.00,  6000.00,  false),
+  ('gala-toren', 'Günübirlik + Gala',                                                'konaklamasız', 1, 0, true,  true,  16, 10000.00, 10000.00, 10000.00, false),
 
-  -- Aile Odası Paketleri (+%10 Yetişkin Fiyatı, min 1 çocuk)
-  ('aile-1g',    'Aile Odası • 1 Gece Konaklama',   'konaklamalı',  4, 1, true,  true,  13, 291.50, 319.00, 335.50),
-  ('aile-2g',    'Aile Odası • 2 Gece Konaklama',   'konaklamalı',  4, 2, true,  true,  14, 396.00, 423.50, 440.00),
-  ('aile-3g',    'Aile Odası • 3 Gece Konaklama',   'konaklamalı',  4, 3, true,  true,  15, 517.00, 544.50, 561.00)
+  -- Sistem Test Paketi (Admin Only)
+  ('sistem-test','Sistem Test Paketi',                                               'konaklamasız', 1, 0, true,  true,  99, 1.00,     1.00,     1.00,     true)
 ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   "group" = EXCLUDED."group",
@@ -575,7 +579,8 @@ ON CONFLICT (id) DO UPDATE SET
   sort_order = EXCLUDED.sort_order,
   early_bird_price = EXCLUDED.early_bird_price,
   round_1_price = EXCLUDED.round_1_price,
-  round_2_price = EXCLUDED.round_2_price;
+  round_2_price = EXCLUDED.round_2_price,
+  is_admin_only = EXCLUDED.is_admin_only;
 
 -- ------------------------------------------------------------------------------
 -- 12. AKTİF KAYIT DÖNEMLERİ (pricing_periods SEED)

@@ -5,7 +5,7 @@ import { User, Users, Baby, Info, CheckCircle2, Plus, Trash2, BedDouble } from "
 import {
   calculateChildAge,
   calculateReservationPrice,
-  formatEuro,
+  formatTry,
   isFamilyPackage,
   type RoomCalculationResult,
 } from "@/lib/pricing";
@@ -161,7 +161,7 @@ export function RoomOccupantsForm({
               Çocuk Fiyatlandırma ve Yaş Kuralı (1 Nisan 2027 Referansıyla):
             </div>
             <p className="text-muted-foreground pl-5.5">
-              • <strong>0 - 6 Yaş:</strong> Ücretsiz (+0 €)<br />
+              • <strong>0 - 6 Yaş:</strong> Ücretsiz (+0 ₺)<br />
               • <strong>6 - 12 Yaş:</strong> %50 İndirimli (Yetişkin fiyatının yarısı)<br />
               • <strong>12 Yaş Üzeri:</strong> Tam Ücret<br />
               Çocuk yaşları etkinlik başlangıç tarihi olan <strong>1 Nisan 2027</strong> esas alınarak doğum tarihinden otomatik hesaplanır.
@@ -236,7 +236,7 @@ export function RoomOccupantsForm({
 
               if (childAge != null) {
                 if (childAge <= 6) {
-                  badgeText = `${childAge} Yaş — 0-6 Yaş Ücretsiz (+0 €)`;
+                  badgeText = `${childAge} Yaş — 0-6 Yaş Ücretsiz (+0 ₺)`;
                   badgeColor = "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20";
                 } else if (childAge <= 12) {
                   badgeText = `${childAge} Yaş — 6-12 Yaş %50 İndirimli`;
@@ -587,7 +587,7 @@ export function RoomOccupantsForm({
               Oda Fiyat Hesaplama Özeti
             </span>
             <span className="text-xs text-muted-foreground font-mono">
-              Yetişkin Kişi Başı: {formatEuro(adultPrice)}
+              Yetişkin Kişi Başı: {formatTry(adultPrice)}
             </span>
           </div>
 
@@ -604,7 +604,7 @@ export function RoomOccupantsForm({
                   )}
                 </div>
                 <span className="font-mono font-medium text-ink">
-                  {formatEuro(item.total)}
+                  {formatTry(item.total)}
                 </span>
               </div>
             ))}
@@ -626,7 +626,7 @@ export function RoomOccupantsForm({
               </p>
             </div>
             <span className="t-data text-xl md:text-2xl font-bold text-ink">
-              {formatEuro(calculation.totalAmount)}
+              {formatTry(calculation.totalAmount)}
             </span>
           </div>
         </div>
