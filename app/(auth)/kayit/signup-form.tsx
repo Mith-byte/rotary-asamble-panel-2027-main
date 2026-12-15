@@ -247,13 +247,7 @@ export function SignupForm() {
         const paketParam = searchParams.get("paket");
         if (paketParam) {
           const matchedPkg =
-            pkgList.find(
-              (p) =>
-                p.id === paketParam &&
-                (!p.is_admin_only ||
-                  p.id === "sistem-test" ||
-                  p.name.toLowerCase().includes("sistem test"))
-            ) ||
+            pkgList.find((p) => p.id === paketParam && !p.is_admin_only) ||
             (paketParam === "gunubirlik" || paketParam === "gunubirlik-toren" || paketParam === "gunubirlik-asamble" || paketParam === "cumartesi"
               ? pkgList.find((p) => p.id === "toren")
               : null) ||
