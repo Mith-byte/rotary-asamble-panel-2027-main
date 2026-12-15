@@ -90,10 +90,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Paket bilgisi alınamadı" }, { status: 500 });
   }
 
-  const isAdminOnlyPkg =
-    Boolean((pkg as Record<string, unknown>).is_admin_only) ||
+  const isSystemTestPkg =
     pkg.id === "sistem-test" ||
     String(pkg.name || "").toLowerCase().includes("sistem test");
+  const isAdminOnlyPkg =
+    Boolean((pkg as Record<string, unknown>).is_admin_only) && !isSystemTestPkg;
 
   if (isAdminOnlyPkg) {
     const { data: requesterProfile } = await admin
