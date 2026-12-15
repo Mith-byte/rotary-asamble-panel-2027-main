@@ -60,12 +60,11 @@ export function PackagePicker({
 }) {
   const visiblePackages = allowAdminPackages
     ? packages
-    : packages.filter(
-        (p) =>
-          !p.is_admin_only &&
-          p.id !== "sistem-test" &&
-          !p.name.toLowerCase().includes("sistem test")
-      );
+    : packages.filter((p) => {
+        const isSystemTest =
+          p.id === "sistem-test" || p.name.toLowerCase().includes("sistem test");
+        return !p.is_admin_only || isSystemTest;
+      });
 
   const konaklamali = visiblePackages.filter((p) => p.group === "konaklamalı");
   const konaklamasiz = visiblePackages.filter((p) => p.group !== "konaklamalı");
