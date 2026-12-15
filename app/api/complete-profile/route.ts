@@ -40,9 +40,12 @@ export async function POST(request: Request) {
     children = [],
   } = body;
 
+  const normalizedFirstName = String(firstName ?? "").trim();
+  const normalizedLastName = String(lastName ?? "").trim();
+
   if (
-    !String(firstName ?? "").trim() ||
-    !String(lastName ?? "").trim() ||
+    !normalizedFirstName ||
+    !normalizedLastName ||
     !phone ||
     !club ||
     !gender ||
@@ -469,8 +472,8 @@ export async function POST(request: Request) {
 
   // 5. PROFİLİ GÜNCELLE
   const profileUpdate: Record<string, unknown> = {
-    first_name: firstName.trim(),
-    last_name: lastName.trim(),
+    first_name: normalizedFirstName,
+    last_name: normalizedLastName,
     tc_kimlik: String(tcKimlik).trim(),
     birth_date: birthDate,
     phone,
@@ -541,6 +544,27 @@ export async function POST(request: Request) {
       { error: "Profil güncellenemedi: " + updateError.message },
       { status: 500 }
     );
+  }
+
+  // Auth signup normally creates this row via a database trigger. Legacy users
+  // may not have one; UPDATE then succeeds with zero affected rows and no error.
+  // Create the missing row with the same validated profile payload.
+  if (!updatedProfile) {
+    const { data: insertedProfile, error: insertError } = await admin
+      .from("profiles")
+      .insert({ id: user.id, email: user.email ?? null, ...profileUpdate })
+      .select("id, first_name")
+      .maybeSingle();
+
+    if (insertError) {
+      console.error("[complete-profile] Missing profile row insert failed:", insertError);
+      return NextResponse.json(
+        { error: "Profil kaydı oluşturulamadı: " + insertError.message },
+        { status: 500 }
+      );
+    }
+
+    updatedProfile = insertedProfile;
   }
 
   if (!updatedProfile?.id || !String(updatedProfile.first_name ?? "").trim()) {
