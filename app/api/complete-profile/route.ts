@@ -40,7 +40,16 @@ export async function POST(request: Request) {
     children = [],
   } = body;
 
-  if (!firstName || !lastName || !phone || !club || !gender || !packageId || !tcKimlik || !birthDate) {
+  if (
+    !String(firstName ?? "").trim() ||
+    !String(lastName ?? "").trim() ||
+    !phone ||
+    !club ||
+    !gender ||
+    !packageId ||
+    !tcKimlik ||
+    !birthDate
+  ) {
     return NextResponse.json({ error: "Tüm zorunlu alanlar doldurulmalıdır" }, { status: 400 });
   }
 
@@ -491,10 +500,12 @@ export async function POST(request: Request) {
     profileUpdate.gorev = duty;
   }
 
-  let { error: updateError } = await admin
+  let { data: updatedProfile, error: updateError } = await admin
     .from("profiles")
     .update(profileUpdate)
-    .eq("id", user.id);
+    .eq("id", user.id)
+    .select("id, first_name")
+    .maybeSingle();
 
   if (
     updateError &&
@@ -517,7 +528,10 @@ export async function POST(request: Request) {
     const retryRes = await admin
       .from("profiles")
       .update(fallbackProfile)
-      .eq("id", user.id);
+      .eq("id", user.id)
+      .select("id, first_name")
+      .maybeSingle();
+    updatedProfile = retryRes.data;
     updateError = retryRes.error;
   }
 
@@ -525,6 +539,14 @@ export async function POST(request: Request) {
     console.error("[complete-profile] Profile update failed:", updateError);
     return NextResponse.json(
       { error: "Profil güncellenemedi: " + updateError.message },
+      { status: 500 }
+    );
+  }
+
+  if (!updatedProfile?.id || !String(updatedProfile.first_name ?? "").trim()) {
+    console.error("[complete-profile] Profile update did not persist a completed first name.");
+    return NextResponse.json(
+      { error: "Profil kaydı tamamlanamadı. Bilgilerinizi kontrol edip tekrar deneyin." },
       { status: 500 }
     );
   }

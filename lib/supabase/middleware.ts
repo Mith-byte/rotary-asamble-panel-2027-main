@@ -47,7 +47,7 @@ export async function updateSession(request: NextRequest) {
 
     const isAdmin = profile?.role === "admin" || isAdminEmail(user.email);
     userRole = isAdmin ? "admin" : profile?.role || "user";
-    profileComplete = !!(isAdmin || profile?.first_name);
+    profileComplete = !!(isAdmin || profile?.first_name?.trim());
   }
 
   return { user, profileComplete, role: userRole, supabaseResponse };

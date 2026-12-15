@@ -378,8 +378,8 @@ export default function ProfileCompletionPage() {
         setLoading(false);
         return;
       }
-      router.push("/");
-      router.refresh();
+      setLoading(false);
+      router.replace("/odemeler");
     } catch {
       setServerError("Bağlantı kurulamadı. İnternetinizi kontrol edip tekrar deneyin.");
       setLoading(false);
